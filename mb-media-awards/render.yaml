@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: mb-media-2026
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: mb-media-awards
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: auction-bids
+          property: connectionString
