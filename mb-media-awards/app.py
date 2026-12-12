@@ -1,0 +1,46 @@
+import os, uuid
+from datetime import datetime
+import psycopg
+from flask import Flask, request, session, redirect, render_template_string, abort
+app=Flask(__name__)
+app.secret_key=os.environ["SECRET_KEY"]
+app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SECURE=True,SESSION_COOKIE_SAMESITE="Lax",PERMANENT_SESSION_LIFETIME=86400*31)
+END=datetime.fromisoformat("2026-12-20T20:00:00+02:00")
+CATS=[["טיקטוקר השנה",["אביתר עוזרי","עידן סנקר","תמר שאבי","נוסייר יאסין","אור זוטי","אנה זק","דניאל בראון","שחר לבנה","לרה גרינסס","Amit_trash","יובל ביטון","מוהנד טהא","דני זבולון","נטע ברזילי","עדי מרום","נועה קירל","אליזבת פטר","אלין כהן","מישה בסין","עומר לוי","שי בר","יובל שם טוב","שחר קדמי","כפיר אוחיון","שאדי ג׳אבר","אפרת אלמליח","נועה סול מתן","יעל כהן אריס","עידן בורוליה","קים אור אזולאי","Ran","יסמין עומרי","דילן דרור","אור רחמנוב","שיר שחר","שחר חיון","ג׳ינג׳ר","עידן שלווה","ג׳ואל","אורי נוביק","שירלי לוי","אורין ג׳ולי","לינוי פרידמן","כנרת שיק אוחנה","עדן אלל","Eliavu","דיאא עליאן","איאד זידאן","שף סאמר","סאהר מונתר"]],["זמר השנה",["עומר אדם","אייל גולן","אושר כהן","עדן חסון","פאר טסי","איתי לוי","ששון איפרם שאולוב","חנן בן ארי","ישי ריבו","נדב חנציס","נועם בתן","רואי אדם","אמיר דדון","אליעד נחום","שולי רנד"]],["זמרת השנה",["עדן בן זקן","אודיה","נועה קירל","אנה זק","שרית חדד","נסרין קדרי","נטע ברזילי","נרקיס","יובל דיין","ריטה","מירי מסיקה","שירי מימון","נועם קלינשטיין","מור רביעי","שירה זלוף"]],["סטרימר השנה",["רונן GG","עודד SVR","מיכאל IGZ","מאסטר אוהד","מאור המלך","Forceee","פדרו פדרר","SenseiFR","PsyQR","LiorsLife"]],["קונדיטורית השנה",["אור שפיץ","קרין גורן","עומר לוי","עדי מרום","קורל חוטה","הקונדיטורית אליה","נטלי לוין","קרן אגם","לין טלקר","נעמה גאון"]]]
+def db():
+    return psycopg.connect(os.environ["DATABASE_URL"],connect_timeout=8)
+def init():
+    with db() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS mb_media_2026_votes (voter uuid NOT NULL, category integer NOT NULL, candidate integer NOT NULL, PRIMARY KEY(voter,category))")
+init()
+@app.get("/")
+def home():
+    if "voter" not in session:
+        session["voter"]=str(uuid.uuid4())
+        session["csrf"]=str(uuid.uuid4())
+        session.permanent=True
+    with db() as c:
+        counts={(a,b):n for a,b,n in c.execute("SELECT category,candidate,count(*) FROM mb_media_2026_votes GROUP BY category,candidate")}
+        mine=dict(c.execute("SELECT category,candidate FROM mb_media_2026_votes WHERE voter=%s",(session["voter"],)))
+    totals=[sum(counts.get((i,j),0) for j in range(len(names))) for i,(_,names) in enumerate(CATS)]
+    return render_template_string(PAGE,cats=CATS,counts=counts,mine=mine,totals=totals,closed=datetime.now(END.tzinfo)>=END,csrf=session["csrf"])
+@app.post("/vote")
+def vote():
+    if not session.get("voter") or not session.get("csrf") or request.form.get("csrf")!=session["csrf"]: abort(403)
+    if datetime.now(END.tzinfo)>=END: return redirect("/")
+    try:
+        i=int(request.form["category"]); j=int(request.form["candidate"])
+        if not 0<=i<len(CATS) or not 0<=j<len(CATS[i][1]): abort(400)
+    except (ValueError,KeyError): abort(400)
+    with db() as c:
+        c.execute("INSERT INTO mb_media_2026_votes (voter,category,candidate) VALUES (%s,%s,%s) ON CONFLICT (voter,category) DO NOTHING",(session["voter"],i,j))
+    return redirect("/#cat"+str(i))
+@app.get("/health")
+def health(): return "ok"
+PAGE="""<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MB Media 2026</title><style>
+*{box-sizing:border-box}body{margin:0;background:#101012;color:#f8f5ed;font:16px system-ui,sans-serif}main{max-width:850px;margin:auto;padding:18px}header{text-align:center;padding:35px 12px;background:radial-gradient(ellipse at top,#48391c,#141414 72%);border:1px solid #705b35;border-radius:24px}h1{color:#f0cd7e;font-size:clamp(36px,8vw,65px);margin:0}h2{color:#f0cd7e}p{line-height:1.6}.clock{font-size:25px;font-weight:bold;color:#f0cd7e;font-variant-numeric:tabular-nums}nav{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}nav a,button{background:#e8c67b;color:#18130b;border:0;border-radius:12px;padding:10px 15px;text-decoration:none;font:inherit;font-weight:700}section{margin:22px 0;padding:16px;background:#1c1c20;border:1px solid #3e382b;border-radius:18px}.candidate{margin:10px 0;padding:12px;background:#27272b;border-radius:12px}.line{display:flex;justify-content:space-between;align-items:center;gap:10px}.meta{color:#c5c2bb;font-size:13px}.track{height:6px;background:#444;border-radius:10px;overflow:hidden;margin-top:9px}.fill{background:#e8c67b;height:100%}footer{color:#aaa;text-align:center;padding:20px}button:disabled{opacity:.6}a{color:#e8c67b}
+</style></head><body><main><header><h1 dir="ltr">MB Media 2026</h1><h2>🏆 נבחרי השנה של ישראל</h2><p>תבחרו קטגוריה ותצביעו למועמדים האהובים עליכם. הקול שלכם קובע!</p><div>הכרזת הזוכים · 20.12.2026 בשעה 20:00</div><p class="clock" id="clock"></p><p>5 קטגוריות · 100 מועמדים · {{totals|sum}} הצבעות</p></header><p class="meta">רשימת מועמדים ראשונית, בכפוף לאימות. ההצבעה מוגבלת לקול אחד בכל קטגוריה לכל דפדפן. אין אימות זהות, ולכן ההגבלה אינה חסינה מהצבעות כפולות. אין קשר רשמי למועמדים.</p><nav>{% for title,names in cats %}<a href="#cat{{loop.index0}}">{{title}}</a>{% endfor %}</nav>
+{% for title,names in cats %}{% set i=loop.index0 %}<section id="cat{{i}}"><h2>{{title}}</h2><p class="meta">{{totals[i]}} קולות</p>{% set peak=namespace(n=0) %}{% for name in names %}{% set n=counts.get((i,loop.index0),0) %}{% if n>peak.n %}{% set peak.n=n %}{% endif %}{% endfor %}
+{% for name in names %}{% set j=loop.index0 %}{% set n=counts.get((i,j),0) %}{% set percent=(100*n/totals[i])|round(1) if totals[i] else 0 %}<div class="candidate"><div class="line"><div><strong>{{name}}</strong>{% if n and n==peak.n %} <span class="meta">{{'מוביל/ה בתוצאות הסופיות' if closed else 'מוביל/ה'}}</span>{% endif %}<div class="meta">{{n}} קולות · {{percent}}%</div></div>{% if not closed %}<form method="post" action="/vote"><input type="hidden" name="category" value="{{i}}"><input type="hidden" name="candidate" value="{{j}}"><input type="hidden" name="csrf" value="{{csrf}}"><button {% if i in mine %}disabled{% endif %}>{{'נבחר' if mine.get(i)==j else ('הצבעת' if i in mine else 'הצבעה')}}</button></form>{% endif %}</div><div class="track"><div class="fill" style="width:{{percent}}%"></div></div></div>{% endfor %}</section>{% endfor %}<footer>MB Media 2026 · הצבעת קהל · <a href="/">רענון תוצאות</a></footer></main><script>
+function tick(){let t=Math.max(0,Math.floor((Date.parse('2026-12-20T20:00:00+02:00')-Date.now())/1000));document.getElementById('clock').textContent=t?Math.floor(t/86400)+' ימים · '+String(Math.floor(t/3600)%24).padStart(2,'0')+':'+String(Math.floor(t/60)%60).padStart(2,'0')+':'+String(t%60).padStart(2,'0'):'ההצבעה הסתיימה';}tick();setInterval(tick,1000);
+</script></body></html>"""
